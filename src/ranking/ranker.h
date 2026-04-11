@@ -1,0 +1,1 @@
+// ranker class header file
