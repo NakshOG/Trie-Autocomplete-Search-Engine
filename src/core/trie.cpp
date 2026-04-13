@@ -20,9 +20,9 @@ void Trie::insert(const string&word,int frequency){
         if(current->children.find(ch) == current->children.end())  // check kro ki pehle wo word ke character one by one ki koi same to nahi arha if yes to jab tk same h iterate kro baad m new node bana do 
         current->children[ch] = new Trienode(); 
         current = current->children[ch]; 
-        current->isEnd = true; //end me true mark krdo
-        current->frequency = max(current->frequency, frequency); //frequency update 
     }
+    current->isEnd = true; //end me true mark krdo
+    current->frequency = max(current->frequency, frequency); //frequency update 
 }
 // tc O(L) L = lenth of word //sc (worst case) o(L)
 bool Trie::search(const string& word) const {
