@@ -1,121 +1,239 @@
-// trie datastructure class code
-
-#include "trie.h"
+#include "../persistence/loader.h"
+#include <sstream>
 #include <algorithm>
-//constructor
-Trie::Trie() {
-    root = new Trienode(); 
-}
+#include <cctype>
 
-//destructor
-Trie::~Trie() {
-    clear();
-    delete root;
-}
-void Trie::insert(const string&word,int frequency){
-    if(word.empty()) return; //invalid output m return
-    Trienode* current = root; //initialise a current node at root ( root ko kuch nahi krna )
-    for(char ch : word){
-        if(ch < 'a' || ch > 'z') return; // considering only lowercase letters 
-        if(current->children.find(ch) == current->children.end())  // check kro ki pehle wo word ke character one by one ki koi same to nahi arha if yes to jab tk same h iterate kro baad m new node bana do 
-        current->children[ch] = new Trienode(); 
-        current = current->children[ch]; 
+// constructor
+Loader::Loader(Trie& trie) : trie(trie) {} // existing trie ka reference le rahe hain taaki same data structure reuse ho, naya create nahi karna
+
+// normalize function → input string ko trim + lowercase karta hai
+std::string Loader::normalize(const std::string& input) const {
+    std::string result = input; // original input ki copy bana rahe hain taaki usko directly modify na karein
+
+    size_t start = result.find_first_not_of(" \t\r\n"); // first non-whitespace character ka index find kar rahe hain
+    if (start == std::string::npos) {
+        return ""; // agar pura string whitespace hai to directly empty return kar dete hain
     }
-    current->isEnd = true; //end me true mark krdo
-    current->frequency = max(current->frequency, frequency); //frequency update 
+
+    result = result.substr(start); // starting ke saare whitespace remove kar diye
+
+    size_t end = result.find_last_not_of(" \t\r\n"); // last non-whitespace character ka index find kar rahe hain
+    result = result.substr(0, end + 1); // ending ke baad ka extra whitespace hata diya
+
+    std::transform(
+        result.begin(),
+        result.end(),
+        result.begin(),
+        [](unsigned char c) {
+            return std::tolower(c);
+        }
+    ); // har character ko lowercase me convert kar rahe hain for uniformity
+
+    return result; // final cleaned aur normalized string return
 }
-// tc O(L) L = lenth of word //sc (worst case) o(L)
-bool Trie::search(const string& word) const {
-    Trienode* node = getNode(word); 
-    if(node != NULL && node->isEnd){  // check krrha path exist krta hai ya nahi and end of word bhi true h agar dono true to true return 
-        return true;
+
+// word validation function
+bool Loader::isValidWord(const std::string& word, std::string& error) const {
+
+    if (word.empty()) {
+        error = "Word cannot be empty"; // empty word ka koi use nahi isliye invalid mark kar dete hain
+        return false;
     }
-    else return false;
-}
 
-bool Trie::startsWith(const string& prefix) const {
-    if(getNode(prefix) != NULL){  // only check for pack full word horha ya nahi ussey farak nahi padta 
-        return true;
+    if (word.length() > 50) {
+        error = "Word too long"; // constraint ke hisaab se max length 50 rakhi hai
+        return false;
     }
-    else return false;
-}
 
-Trienode* Trie::getNode(const string& prefix) const {
-    Trienode* current = root;
-    for (char ch : prefix) { // iterate thorugh characters 
-        auto it = current->children.find(ch); // check in children ki koi ch hai 
-        // agar same h to current ke next pe move kro end m return krdo nahi to current end tak nhi mila to null return krdo 
-        if (it == current->children.end()) return NULL;
-        current = it->second; 
+    for (char ch : word) { // har character individually validate kar rahe hain
+        if (ch < 'a' || ch > 'z') {
+            error = "Invalid character"; // sirf lowercase alphabets allow hain
+            return false;
+        }
     }
-    return current;
+
+    return true; // agar saari checks pass ho gayi to word valid hai
 }
 
-void Trie::collectWords(Trienode* node, string currentWord,vector<pair<string, int>>& results) const { // current node node se denoted h  // currentworod m jo word tab tk bana h wo stored h // result m sare answers h
-    // recursively call krke dfs follow krke words store krne h 
-    if (node == NULL) return;
-    if (node->isEnd) // agar end true h to valid word ban gya isko store krlo 
-        results.push_back({currentWord, node->frequency});
-    for (auto& pair : node->children) //dfs logic 
-    collectWords(pair.second, currentWord + pair.first, results); // pehla word add krke current me dubara call krdo 
-}
+// ek line ko parse karne ke liye
+bool Loader::parseLine(
+    const std::string& line,
+    std::string& outWord,
+    int& outFrequency,
+    std::string& outError
+) {
 
-vector<pair<string, int>>Trie::getWordsWithPrefix(const string& prefix) const { //prefix dia h ussey saare words banne wale dene h 
-    vector<pair<string, int>> results;
-    Trienode* prefixNode = getNode(prefix);  // prefix dia h to getnode se wo node mil jaegi jaha wo prefix ka last word end horha hoga 
-    if (prefixNode == NULL) return results; // No words with this prefix
-    collectWords(prefixNode, prefix, results); // fir uss node se collectwords ko call krdo wo check krke result vector dedega 
-    return results;
-}
-
-bool Trie::deleteWord(const string& word) {
-    if (!search(word)) return false; // Word exist nahi karta 
-    deleteHelper(root, word, 0); // helper ko call 
-    return true;
-}
-
-bool Trie::deleteHelper(Trienode* node, const string& word, int depth) {
-    if (node == NULL) return false;
-    if (depth == (int)word.size()) {
-        if (!node->isEnd) return false;
-        node->isEnd = false;
-        node->frequency = 0;
-        return node->children.empty();
+    if (!line.empty() && line[0] == '#') {
+        return false; // agar line '#' se start ho rahi hai to usko comment maan ke ignore kar dete hain
     }
-    char ch = word[depth];
-    auto it = node->children.find(ch);
-    if (it == node->children.end()) return false;
-    bool shouldDeleteChild = deleteHelper(it->second, word, depth + 1);
-    if (shouldDeleteChild) {
-        delete it->second;
-        node->children.erase(it);
-        return (!node->isEnd && node->children.empty());
+
+    std::string normalized = normalize(line); // line ko trim aur lowercase kar rahe hain taaki consistent parsing ho
+
+    if (normalized.empty()) {
+        return false; // blank line skip
     }
-    return false;
+
+    size_t commaPos = normalized.find(','); // comma ka position find karte hain taaki word aur frequency separate kar sakein
+
+    std::string wordPart;
+    std::string freqPart;
+
+    if (commaPos == std::string::npos) {
+        wordPart = normalized; // pura word hi hai
+        freqPart = "";         // default frequency case
+    } else {
+        wordPart = normalize(
+            normalized.substr(0, commaPos)
+        ); // comma ke left wala part word hai
+
+        freqPart = normalize(
+            normalized.substr(commaPos + 1)
+        ); // comma ke right wala part frequency hai
+    }
+
+    std::string wordError;
+
+    if (!isValidWord(wordPart, wordError)) {
+        outError = wordError; // agar word invalid hai to error assign karo
+        return false;
+    }
+
+    int frequency = 1; // default frequency 1
+
+    if (!freqPart.empty()) {
+
+        bool isNumber = std::all_of(
+            freqPart.begin(),
+            freqPart.end(),
+            ::isdigit
+        ); // check kar rahe hain ki freqPart me sirf digits hi hain ya nahi
+
+        if (!isNumber) {
+            outError = "Invalid frequency"; // agar digits nahi hain
+            return false;
+        }
+
+        try {
+            frequency = std::stoi(freqPart); // string ko integer me convert karne ki koshish
+        } catch (...) {
+            outError = "Out of range"; // conversion fail
+            return false;
+        }
+
+        if (frequency <= 0) {
+            outError = "Must be positive"; // frequency positive honi chahiye
+            return false;
+        }
+
+        if (frequency > 1000000) {
+            outError = "Too large"; // upper limit cross nahi karni chahiye
+            return false;
+        }
+    }
+
+    outWord = wordPart;       // validated word assign
+    outFrequency = frequency; // validated frequency assign
+
+    return true; // parsing successfully complete ho gayi
 }
 
-void Trie::updateFrequency(const string& word, int delta) {
-    Trienode* node = getNode(word);
-    if (node != nullptr && node->isEnd) { // same as search bas isme frequency ko increase krdena hai if iteration complete hojata to
-        node->frequency += delta;
+// string se data load karna
+LoadResult Loader::loadFromString(const std::string& fileContent) {
+
+    LoadResult result;
+    result.totalLines = 0;   // total lines processed count
+    result.wordsLoaded = 0;  // successfully inserted words count
+    result.skippedLines = 0; // invalid ya skipped lines count
+    result.success = false;  // initial state false
+
+    trie.clear(); // purana data clear kar rahe hain taaki fresh load ho
+
+    std::istringstream stream(fileContent);
+    std::string line;
+
+    const int MAX_ERRORS_SHOWN = 20; // maximum 20 errors hi store karenge
+
+    while (std::getline(stream, line)) {
+
+        result.totalLines++; // line counter increment
+
+        std::string trimmed = normalize(line);
+
+        if (trimmed.empty() || trimmed[0] == '#') {
+            continue; // blank ya comment skip
+        }
+
+        std::string word;
+        int frequency;
+        std::string error;
+
+        if (parseLine(line, word, frequency, error)) {
+
+            trie.insert(word, frequency); // valid word insert
+            result.wordsLoaded++;
+
+        } else {
+
+            result.skippedLines++;
+
+            if ((int)result.errors.size() < MAX_ERRORS_SHOWN) {
+                result.errors.push_back(
+                    "Line " + std::to_string(result.totalLines) + ": " + error
+                ); // limited errors store kar rahe hain
+            }
+        }
     }
-}
-void Trie::clearHelper(Trienode* node) { //delete nodes in trie recursively pehle uska subtree fir wo node bhi 
-for (auto& pair : node->children) {
-    clearHelper(pair.second); // pehle child ke subtree delete 
-    delete pair.second; // fir wo child bhi delete
-}
-    node->children.clear(); // map se entries clear krdo 9dangling pointer reh jate even after deleting the node 
-    node->isEnd = false; // reset krdo end wale ko false pe 
-    node->frequency = 0; // freq ko bhi reset 
-}
-void Trie::clear() {
-    clearHelper(root); //clearhelper ko call krdeta hai bas poora trie clear krdeta 
+
+    result.success = (result.wordsLoaded > 0); // success tabhi jab atleast ek word load ho
+
+    return result;
 }
 
-bool Trie::isEmpty() const {
-    if(root->children.empty()){ // empty pe true return else false return
-        return true;
+// single word validation API
+ValidationResult Loader::validateWord(const std::string& word) const {
+
+    ValidationResult result;
+
+    result.normalizedWord = normalize(word); // consistent validation ke liye normalize
+
+    std::string error; // validation ke time agar koi issue aaye to uska message store hoga
+
+    if (isValidWord(result.normalizedWord, error)) {
+        result.valid = true;           // word valid hai to flag true set
+        result.errorMessage = "";      // koi error nahi hai to empty message
+    } else {
+        result.valid = false;          // word invalid hai to flag false
+        result.errorMessage = error;   // jo exact validation error mila hai wo store karte hain
     }
-    else return false; 
+
+    return result; // final validation result return
+}
+
+// JSON conversion
+std::string Loader::loadResultToJSON(const LoadResult& result) const {
+
+    std::ostringstream json; // JSON string build karne ke liye stream use kar rahe hain
+
+    json << "{"; // JSON object start
+
+    json << "\"success\":" << (result.success ? "true" : "false") << ","; // overall success status
+    json << "\"totalLines\":" << result.totalLines << ","; // total processed lines
+    json << "\"wordsLoaded\":" << result.wordsLoaded << ","; // successfully inserted words
+    json << "\"skippedLines\":" << result.skippedLines << ","; // invalid/ignored lines count
+
+    json << "\"errors\":["; // errors array start
+
+    for (size_t i = 0; i < result.errors.size(); ++i) {
+
+        json << "\"" << result.errors[i] << "\""; // har error string JSON me add kar rahe hain
+
+        if (i < result.errors.size() - 1) {
+            json << ","; // last element ke alawa sabke baad comma lagta hai (valid JSON ke liye)
+        }
+    }
+
+    json << "]"; // errors array end
+    json << "}"; // JSON object end
+
+    return json.str(); // final JSON string return
 }
