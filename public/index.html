@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Autocomplete Search Engine</title>
+    <style>
+      :root {
+        --bg: #0b0b0b;
+        --panel: #111111;
+        --text: #e5e7eb;
+        --muted: #9ca3af;
+        --border: #262626;
+        --accent: #3b82f6;
+        --danger: #ef4444;
+        --hover: #1f2937;
+        --selected: #e5e7eb;
+        --selected-text: #111111;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+
+      body {
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        min-height: 100vh;
+        background-color: var(--bg);
+        background-image: url("/img6.png");
+        background-repeat: no-repeat;
+        background-position: center;
+        background-size: cover;
+        background-attachment: fixed;
+        color: var(--text);
+        font-family:
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
+        padding: clamp(16px, 2.2vw, 28px);
+      }
+
+      .page {
+        width: min(820px, 100%);
+        margin-top: clamp(40px, 11vh, 120px);
+        padding: clamp(22px, 4vw, 48px);
+      }
+
+      .title {
+        margin: 0 0 clamp(16px, 2.2vw, 28px);
+        text-align: center;
+        font-size: clamp(32px, 4.2vw, 48px);
+        font-weight: 600;
+        color: #d1d5db;
+      }
+
+      .controls-row {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: clamp(12px, 2vw, 20px);
+        flex-wrap: wrap;
+        width: 100%;
+      }
+
+      .btn {
+        border: 1px solid var(--border);
+        background: transparent;
+        color: var(--text);
+        border-radius: 10px;
+        height: clamp(40px, 4.8vw, 52px);
+        padding: 0 clamp(16px, 2vw, 26px);
+        font-size: clamp(14px, 1.6vw, 18px);
+        cursor: pointer;
+        transition: background-color 140ms ease;
+      }
+
+      .btn:hover {
+        background: #151515;
+      }
+
+      .btn.neutral {
+        background: #1a1a1a;
+        color: #a3a3a3;
+      }
+
+      .btn.neutral:hover {
+        background: #222222;
+      }
+
+      .btn.danger {
+        border-color: rgba(239, 68, 68, 0.6);
+        color: #ef4444;
+      }
+
+      .btn.danger:hover {
+        background: rgba(239, 68, 68, 0.08);
+      }
+
+      #statusText {
+        min-height: 20px;
+        margin-top: 12px;
+        margin-bottom: 18px;
+        text-align: center;
+        font-size: clamp(12px, 1.2vw, 16px);
+        letter-spacing: 0.05em;
+        color: var(--muted);
+        text-transform: uppercase;
+      }
+
+      .search-section {
+        display: grid;
+        justify-items: center;
+        width: 100%;
+      }
+
+      .search-shell {
+        width: min(100%, 720px);
+        position: relative;
+      }
+
+      #searchInput {
+        width: 100%;
+        height: clamp(48px, 5.8vw, 62px);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 0 clamp(14px, 1.8vw, 20px);
+        font-size: clamp(16px, 1.8vw, 21px);
+        background: var(--panel);
+        color: var(--text);
+        outline: none;
+      }
+
+      #searchInput:focus {
+        border-color: #3a3a3a;
+      }
+
+      #searchInput::placeholder {
+        color: #6b7280;
+      }
+
+      .suggestions {
+        width: 100%;
+        margin-top: 10px;
+        border: 1px solid var(--border);
+        background: var(--panel);
+        border-radius: 10px;
+        overflow: hidden;
+        display: none;
+      }
+
+      .suggestion-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 12px 16px;
+        font-size: clamp(15px, 1.45vw, 18px);
+        border-top: 1px solid #1a1a1a;
+        cursor: pointer;
+      }
+
+      .suggestion-item:first-child {
+        border-top: 0;
+      }
+
+      .suggestion-item:hover {
+        background: var(--hover);
+      }
+
+      .suggestion-item.active {
+        background: var(--selected);
+        color: var(--selected-text);
+      }
+
+      .suggestion-word {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .suggestion-frequency {
+        font-size: clamp(13px, 1.2vw, 16px);
+        opacity: 0.85;
+        margin-left: 12px;
+        flex-shrink: 0;
+      }
+
+      .suggestion-item.active .suggestion-frequency {
+        opacity: 1;
+      }
+
+      input[type="file"] {
+        display: none;
+      }
+
+      @media (max-width: 560px) {
+        .page {
+          margin-top: clamp(28px, 8vh, 56px);
+          padding: 24px;
+        }
+
+        .title {
+          font-size: 30px;
+        }
+
+        .controls-row {
+          width: 100%;
+          justify-content: stretch;
+        }
+
+        .btn {
+          flex: 1;
+          min-width: 140px;
+        }
+
+        #statusText {
+          margin-bottom: 18px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <h1 class="title">Autocomplete Search Engine</h1>
+
+      <section class="controls-row">
+        <button id="loadBtn" class="btn outline" type="button">
+          Load CSV/TXT
+        </button>
+        <button id="selectBtn" class="btn neutral" type="button">
+          Select word
+        </button>
+        <button id="deleteBtn" class="btn danger" type="button">
+          Delete word
+        </button>
+      </section>
+
+      <div id="statusText" aria-live="polite"></div>
+
+      <section class="search-section">
+        <div class="search-shell">
+          <input
+            id="searchInput"
+            type="text"
+            placeholder="Start typing..."
+            autocomplete="off"
+          />
+          <div id="suggestions" class="suggestions"></div>
+        </div>
+      </section>
+
+      <input id="fileInput" type="file" accept=".txt,.csv" />
+    </main>
+
+    <script>
+      const apiBase = "";
+      const debounceMs = 150;
+
+      const state = {
+        debounceTimer: null,
+        activeIndex: -1,
+        suggestions: [],
+        selectedWord: "",
+      };
+
+      const loadBtn = document.getElementById("loadBtn");
+      const selectBtn = document.getElementById("selectBtn");
+      const deleteBtn = document.getElementById("deleteBtn");
+      const fileInput = document.getElementById("fileInput");
+      const searchInput = document.getElementById("searchInput");
+      const suggestionsBox = document.getElementById("suggestions");
+      const statusText = document.getElementById("statusText");
+
+      function escapeHTML(value) {
+        return String(value)
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;");
+      }
+
+      function setStatus(message) {
+        statusText.textContent = message;
+      }
+
+      function hideSuggestions() {
+        suggestionsBox.style.display = "none";
+        suggestionsBox.innerHTML = "";
+        state.activeIndex = -1;
+      }
+
+      function highlightActive() {
+        const items = Array.from(
+          suggestionsBox.querySelectorAll(".suggestion-item"),
+        );
+        items.forEach((item, index) => {
+          item.classList.toggle("active", index === state.activeIndex);
+        });
+      }
+
+      function renderSuggestions() {
+        if (!state.suggestions.length) {
+          hideSuggestions();
+          return;
+        }
+
+        suggestionsBox.innerHTML = state.suggestions
+          .map(
+            (item, index) => `
+              <div class="suggestion-item" data-index="${index}">
+                <span class="suggestion-word">${escapeHTML(item.word)}</span>
+                <span class="suggestion-frequency">${item.frequency}</span>
+              </div>
+            `,
+          )
+          .join("");
+
+        suggestionsBox.style.display = "block";
+
+        suggestionsBox.querySelectorAll(".suggestion-item").forEach((item) => {
+          item.addEventListener("mouseenter", () => {
+            state.activeIndex = Number(item.dataset.index);
+            highlightActive();
+          });
+
+          item.addEventListener("click", () => {
+            const index = Number(item.dataset.index);
+            const selected = state.suggestions[index];
+            if (selected) {
+              selectWord(selected.word);
+            }
+          });
+        });
+      }
+
+      async function uploadFile(file) {
+        try {
+          const text = await file.text();
+
+          const response = await fetch(`${apiBase}/upload`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "text/plain",
+            },
+            body: text,
+          });
+
+          const data = await response.json();
+
+          if (data.success) {
+            setStatus(`${Number(data.wordsLoaded || 0)} words loaded`);
+            searchInput.focus();
+            return;
+          }
+
+          const errorMessage =
+            Array.isArray(data.errors) && data.errors.length
+              ? data.errors[0]
+              : "invalid input";
+          setStatus(errorMessage);
+        } catch (error) {
+          setStatus("upload failed");
+        }
+      }
+
+      async function fetchSuggestions() {
+        const prefix = searchInput.value.trim();
+
+        if (!prefix) {
+          state.suggestions = [];
+          hideSuggestions();
+          return;
+        }
+
+        try {
+          const response = await fetch(
+            `${apiBase}/suggest?q=${encodeURIComponent(prefix)}`,
+          );
+          const data = await response.json();
+
+          if (!Array.isArray(data) || !data.length) {
+            state.suggestions = [];
+            hideSuggestions();
+            return;
+          }
+
+          state.suggestions = data;
+          state.activeIndex = -1;
+          renderSuggestions();
+        } catch (error) {
+          state.suggestions = [];
+          hideSuggestions();
+        }
+      }
+
+      async function selectWord(word) {
+        if (!word) {
+          setStatus("invalid input");
+          return;
+        }
+
+        searchInput.value = word;
+        state.selectedWord = word;
+        hideSuggestions();
+
+        try {
+          const response = await fetch(
+            `${apiBase}/select?word=${encodeURIComponent(word)}`,
+            {
+              method: "POST",
+            },
+          );
+          const data = await response.json();
+
+          if (data.ok === false) {
+            setStatus("select failed");
+            return;
+          }
+
+          setStatus("word selected");
+        } catch (error) {
+          setStatus("select failed");
+        }
+      }
+
+      async function deleteWord() {
+        const word = searchInput.value.trim();
+        if (!word) {
+          setStatus("invalid input");
+          return;
+        }
+
+        try {
+          const response = await fetch(
+            `${apiBase}/delete?word=${encodeURIComponent(word)}`,
+            {
+              method: "DELETE",
+            },
+          );
+          const data = await response.json();
+
+          if (data.ok) {
+            setStatus("word deleted");
+            searchInput.value = "";
+            state.selectedWord = "";
+            state.suggestions = [];
+            hideSuggestions();
+            return;
+          }
+
+          setStatus(data.error || "word not found");
+        } catch (error) {
+          setStatus("delete failed");
+        }
+      }
+
+      loadBtn.addEventListener("click", () => {
+        fileInput.click();
+      });
+
+      fileInput.addEventListener("change", () => {
+        const file = fileInput.files && fileInput.files[0];
+        if (file) {
+          uploadFile(file);
+        }
+      });
+
+      searchInput.addEventListener("input", () => {
+        if (state.debounceTimer) {
+          window.clearTimeout(state.debounceTimer);
+        }
+
+        state.debounceTimer = window.setTimeout(fetchSuggestions, debounceMs);
+      });
+
+      searchInput.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowDown") {
+          if (!state.suggestions.length) {
+            return;
+          }
+
+          event.preventDefault();
+          state.activeIndex = Math.min(
+            state.activeIndex + 1,
+            state.suggestions.length - 1,
+          );
+          highlightActive();
+          return;
+        }
+
+        if (event.key === "ArrowUp") {
+          if (!state.suggestions.length) {
+            return;
+          }
+
+          event.preventDefault();
+          state.activeIndex = Math.max(state.activeIndex - 1, -1);
+          highlightActive();
+          return;
+        }
+
+        if (event.key === "Enter") {
+          const highlighted =
+            state.activeIndex >= 0
+              ? state.suggestions[state.activeIndex]
+              : null;
+          const fallback = state.suggestions[0] || null;
+          const candidate = highlighted || fallback;
+
+          if (candidate) {
+            event.preventDefault();
+            selectWord(candidate.word);
+          }
+          return;
+        }
+
+        if (event.key === "Escape") {
+          hideSuggestions();
+        }
+      });
+
+      selectBtn.addEventListener("click", () => {
+        const highlighted =
+          state.activeIndex >= 0 ? state.suggestions[state.activeIndex] : null;
+        const fallback = state.suggestions[0] || null;
+        const candidate = highlighted || fallback;
+
+        if (!candidate) {
+          setStatus("no suggestion to select");
+          return;
+        }
+
+        selectWord(candidate.word);
+      });
+
+      deleteBtn.addEventListener("click", () => {
+        deleteWord();
+      });
+
+      document.addEventListener("click", (event) => {
+        if (!event.target.closest(".search-shell")) {
+          hideSuggestions();
+        }
+      });
+
+      setStatus("idle");
+    </script>
+  </body>
+</html>
