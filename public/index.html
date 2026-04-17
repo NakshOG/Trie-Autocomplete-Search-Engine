@@ -67,8 +67,8 @@
         display: flex;
         justify-content: center;
         align-items: center;
-        gap: clamp(12px, 2vw, 20px);
-        flex-wrap: wrap;
+        gap: clamp(10px, 1.5vw, 16px);
+        flex-wrap: nowrap;
         width: 100%;
       }
 
@@ -78,8 +78,10 @@
         color: var(--text);
         border-radius: 10px;
         height: clamp(40px, 4.8vw, 52px);
-        padding: 0 clamp(16px, 2vw, 26px);
-        font-size: clamp(14px, 1.6vw, 18px);
+        padding: 0 clamp(14px, 1.8vw, 22px);
+        font-size: clamp(14px, 1.45vw, 18px);
+        white-space: nowrap;
+        flex: 0 0 auto;
         cursor: pointer;
         transition: background-color 140ms ease;
       }
@@ -187,6 +189,10 @@
         white-space: nowrap;
       }
 
+      .sentence-item .suggestion-word strong {
+        color: #93c5fd;
+      }
+
       .suggestion-frequency {
         font-size: clamp(13px, 1.2vw, 16px);
         opacity: 0.85;
@@ -215,10 +221,11 @@
         .controls-row {
           width: 100%;
           justify-content: stretch;
+          flex-wrap: wrap;
         }
 
         .btn {
-          flex: 1;
+          flex: 1 1 calc(50% - 8px);
           min-width: 140px;
         }
 
@@ -233,11 +240,14 @@
       <h1 class="title">Autocomplete Search Engine</h1>
 
       <section class="controls-row">
-        <button id="loadBtn" class="btn outline" type="button">
-          Load CSV/TXT
+        <button id="loadWordBtn" class="btn outline" type="button">
+          Load Word Dataset
+        </button>
+        <button id="loadSentenceBtn" class="btn outline" type="button">
+          Load Sentence Dataset
         </button>
         <button id="selectBtn" class="btn neutral" type="button">
-          Select word
+          Select suggestion
         </button>
         <button id="deleteBtn" class="btn danger" type="button">
           Delete word
@@ -258,7 +268,8 @@
         </div>
       </section>
 
-      <input id="fileInput" type="file" accept=".txt,.csv" />
+      <input id="wordFileInput" type="file" accept=".txt,.csv" />
+      <input id="sentenceFileInput" type="file" accept=".txt,.csv" />
     </main>
 
     <script>
@@ -269,13 +280,15 @@
         debounceTimer: null,
         activeIndex: -1,
         suggestions: [],
-        selectedWord: "",
+        selectedValue: "", // last selected word/sentence track karne ke liye
       };
 
-      const loadBtn = document.getElementById("loadBtn");
+      const loadWordBtn = document.getElementById("loadWordBtn");
+      const loadSentenceBtn = document.getElementById("loadSentenceBtn");
       const selectBtn = document.getElementById("selectBtn");
       const deleteBtn = document.getElementById("deleteBtn");
-      const fileInput = document.getElementById("fileInput");
+      const wordFileInput = document.getElementById("wordFileInput");
+      const sentenceFileInput = document.getElementById("sentenceFileInput");
       const searchInput = document.getElementById("searchInput");
       const suggestionsBox = document.getElementById("suggestions");
       const statusText = document.getElementById("statusText");
@@ -307,17 +320,54 @@
         });
       }
 
+      function getActiveWordPrefix(userInput) {
+        if (!userInput) {
+          return "";
+        }
+
+        if (/\s$/.test(userInput)) {
+          return "";
+        }
+
+        const tokens = userInput.trim().split(/\s+/); // multi-space ko single token break me normalize
+        return tokens.length ? tokens[tokens.length - 1] : "";
+      }
+
+      function renderSuggestionText(suggestion, userInput) {
+        const value = String(suggestion.word || "");
+
+        if (suggestion.isSentence) {
+          // sentence suggestions me full typed text highlight karo
+          const typed = userInput.trim();
+          if (!typed || !value.startsWith(typed)) {
+            return escapeHTML(value);
+          }
+
+          const rest = value.slice(typed.length);
+          return `<strong>${escapeHTML(typed)}</strong>${escapeHTML(rest)}`;
+        }
+
+        const prefix = getActiveWordPrefix(userInput); // word suggestions me active token highlight karo
+        if (!prefix || !value.startsWith(prefix)) {
+          return escapeHTML(value);
+        }
+
+        const rest = value.slice(prefix.length);
+        return `<strong>${escapeHTML(prefix)}</strong>${escapeHTML(rest)}`;
+      }
+
       function renderSuggestions() {
         if (!state.suggestions.length) {
           hideSuggestions();
           return;
         }
 
+        const userInput = searchInput.value;
         suggestionsBox.innerHTML = state.suggestions
           .map(
             (item, index) => `
-              <div class="suggestion-item" data-index="${index}">
-                <span class="suggestion-word">${escapeHTML(item.word)}</span>
+              <div class="suggestion-item ${item.isSentence ? "sentence-item" : "word-item"}" data-index="${index}">
+                <span class="suggestion-word">${renderSuggestionText(item, userInput)}</span>
                 <span class="suggestion-frequency">${item.frequency}</span>
               </div>
             `,
@@ -336,17 +386,18 @@
             const index = Number(item.dataset.index);
             const selected = state.suggestions[index];
             if (selected) {
-              selectWord(selected.word);
+              selectSuggestion(selected);
             }
           });
         });
       }
 
-      async function uploadFile(file) {
+      async function uploadFile(file, endpoint, kind) {
         try {
           const text = await file.text();
 
-          const response = await fetch(`${apiBase}/upload`, {
+          const response = await fetch(`${apiBase}${endpoint}`, {
+            // same helper se word aur sentence dono upload
             method: "POST",
             headers: {
               "Content-Type": "text/plain",
@@ -357,7 +408,15 @@
           const data = await response.json();
 
           if (data.success) {
-            setStatus(`${Number(data.wordsLoaded || 0)} words loaded`);
+            const loadedCount =
+              kind === "sentence"
+                ? Number(data.sentencesLoaded || 0)
+                : Number(data.wordsLoaded || 0);
+            setStatus(
+              kind === "sentence"
+                ? `${loadedCount} sentences loaded`
+                : `${loadedCount} words loaded`,
+            );
             searchInput.focus();
             return;
           }
@@ -373,9 +432,9 @@
       }
 
       async function fetchSuggestions() {
-        const prefix = searchInput.value.trim();
+        const query = searchInput.value; // spaces preserve karna hai for sentence completion
 
-        if (!prefix) {
+        if (!query.trim()) {
           state.suggestions = [];
           hideSuggestions();
           return;
@@ -383,7 +442,7 @@
 
         try {
           const response = await fetch(
-            `${apiBase}/suggest?q=${encodeURIComponent(prefix)}`,
+            `${apiBase}/suggest?q=${encodeURIComponent(query)}`,
           );
           const data = await response.json();
 
@@ -393,7 +452,7 @@
             return;
           }
 
-          state.suggestions = data;
+          state.suggestions = data; // backend se mixed (word/sentence) suggestions aa sakte hain
           state.activeIndex = -1;
           renderSuggestions();
         } catch (error) {
@@ -402,23 +461,32 @@
         }
       }
 
-      async function selectWord(word) {
-        if (!word) {
+      async function selectSuggestion(suggestion) {
+        if (!suggestion || !suggestion.word) {
           setStatus("invalid input");
           return;
         }
 
-        searchInput.value = word;
-        state.selectedWord = word;
+        searchInput.value = suggestion.word;
+        state.selectedValue = suggestion.word;
         hideSuggestions();
 
         try {
-          const response = await fetch(
-            `${apiBase}/select?word=${encodeURIComponent(word)}`,
-            {
-              method: "POST",
-            },
-          );
+          const response = suggestion.isSentence
+            ? await fetch(`${apiBase}/select-sentence`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ sentence: suggestion.word }), // sentence select ke liye json payload
+              })
+            : await fetch(
+                `${apiBase}/select?word=${encodeURIComponent(suggestion.word)}`,
+                {
+                  method: "POST", // word select ke liye simple query param
+                },
+              );
+
           const data = await response.json();
 
           if (data.ok === false) {
@@ -426,7 +494,9 @@
             return;
           }
 
-          setStatus("word selected");
+          setStatus(
+            suggestion.isSentence ? "sentence selected" : "word selected",
+          );
         } catch (error) {
           setStatus("select failed");
         }
@@ -451,7 +521,7 @@
           if (data.ok) {
             setStatus("word deleted");
             searchInput.value = "";
-            state.selectedWord = "";
+            state.selectedValue = "";
             state.suggestions = [];
             hideSuggestions();
             return;
@@ -463,14 +533,25 @@
         }
       }
 
-      loadBtn.addEventListener("click", () => {
-        fileInput.click();
+      loadWordBtn.addEventListener("click", () => {
+        wordFileInput.click(); // hidden input trigger for word dataset
       });
 
-      fileInput.addEventListener("change", () => {
-        const file = fileInput.files && fileInput.files[0];
+      loadSentenceBtn.addEventListener("click", () => {
+        sentenceFileInput.click(); // hidden input trigger for sentence dataset
+      });
+
+      wordFileInput.addEventListener("change", () => {
+        const file = wordFileInput.files && wordFileInput.files[0];
         if (file) {
-          uploadFile(file);
+          uploadFile(file, "/upload", "word"); // word route
+        }
+      });
+
+      sentenceFileInput.addEventListener("change", () => {
+        const file = sentenceFileInput.files && sentenceFileInput.files[0];
+        if (file) {
+          uploadFile(file, "/upload-sentences", "sentence"); // sentence route
         }
       });
 
@@ -518,7 +599,7 @@
 
           if (candidate) {
             event.preventDefault();
-            selectWord(candidate.word);
+            selectSuggestion(candidate); // enter pe highlighted/fallback suggestion select
           }
           return;
         }
@@ -539,7 +620,7 @@
           return;
         }
 
-        selectWord(candidate.word);
+        selectSuggestion(candidate);
       });
 
       deleteBtn.addEventListener("click", () => {
